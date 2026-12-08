@@ -3,6 +3,7 @@ import { z } from "zod";
 import { escapePsString, runPowerShellChecked, runPowerShellJson } from "../../utils/powershell.js";
 import { checkSafety, needsConfirmation, requestConfirmation } from "../../safety.js";
 import { auditedCall } from "../../audit.js";
+import { getConfig } from "../../config.js";
 
 export function registerProcessesModule(server: McpServer) {
   server.tool(
@@ -64,7 +65,7 @@ export function registerProcessesModule(server: McpServer) {
 
   server.tool(
     "processes_kill",
-    "Kill (terminate) a process by name or PID. Protected processes (lsass, csrss, etc.) are blocked. If safety.requireConfirmation is enabled, returns a confirmationId.",
+    "Kill (terminate) a process by name or PID. The target is resolved to PIDs first; protected processes (lsass, csrss, etc.) are blocked and limits.maxProcessesToKill applies. If safety.requireConfirmation is enabled, returns a confirmationId.",
     {
       name: z.string().optional().describe("Process name to kill"),
       pid: z.number().optional().describe("Process ID to kill"),
@@ -80,27 +81,56 @@ export function registerProcessesModule(server: McpServer) {
         if (blocked) return blocked;
       }
 
+      // Resolve the target to concrete processes now, so the blocklist and the
+      // kill limit apply to what will actually be terminated (a PID or a wildcard
+      // name could otherwise reach a protected process), and so the preview and
+      // the kill cover exactly the same processes.
+      const resolveCmd = pid !== undefined
+        ? `@(Get-Process -Id ${Math.floor(pid)} -ErrorAction SilentlyContinue | Select-Object Id, ProcessName)`
+        : `@(Get-Process -Name '${escapePsString(name!)}' -ErrorAction SilentlyContinue | Select-Object Id, ProcessName)`;
+      let targets: Array<{ Id: number; ProcessName: string }>;
+      try {
+        const resolved = await runPowerShellJson<Array<{ Id: number; ProcessName: string }> | { Id: number; ProcessName: string } | null>(resolveCmd);
+        targets = resolved ? (Array.isArray(resolved) ? resolved : [resolved]) : [];
+      } catch (e: any) {
+        return { content: [{ type: "text", text: `Error resolving process: ${e.message}` }], isError: true };
+      }
+      if (targets.length === 0) {
+        return { content: [{ type: "text", text: `No running process matches ${pid !== undefined ? `PID ${pid}` : `'${name}'`}.` }], isError: true };
+      }
+
+      for (const t of targets) {
+        const blocked = checkSafety(t.ProcessName);
+        if (blocked) return blocked;
+      }
+
+      const maxKill = getConfig().limits.maxProcessesToKill;
+      if (targets.length > maxKill) {
+        return {
+          content: [{
+            type: "text",
+            text: `Too many processes matched (${targets.length}). limits.maxProcessesToKill is ${maxKill}. Narrow the target or kill by PID.`,
+          }],
+          isError: true,
+        };
+      }
+
       const forceFlag = force ? " -Force" : "";
-      const target = pid !== undefined ? `PID ${pid}` : `'${name}'`;
+      const ids = targets.map((t) => Math.floor(t.Id));
+      const target = targets.map((t) => `${t.ProcessName} (PID ${t.Id})`).join(", ");
 
       const execute = async () => {
-        return await auditedCall("processes_kill", { name, pid, force }, async () => {
-          let cmd: string;
-          if (pid !== undefined) {
-            cmd = `Stop-Process -Id ${Math.floor(pid)}${forceFlag} -ErrorAction Stop`;
-          } else {
-            cmd = `Stop-Process -Name '${escapePsString(name!)}'${forceFlag} -ErrorAction Stop`;
-          }
-          await runPowerShellChecked(cmd);
-          return { content: [{ type: "text" as const, text: `Process ${target} terminated successfully.` }] };
+        return await auditedCall("processes_kill", { name, pid, force, resolvedPids: ids }, async () => {
+          await runPowerShellChecked(`Stop-Process -Id ${ids.join(",")}${forceFlag} -ErrorAction Stop`);
+          return { content: [{ type: "text" as const, text: `Terminated: ${target}.` }] };
         });
       };
 
       if (needsConfirmation()) {
         const { confirmationId, preview } = requestConfirmation(
           "processes_kill",
-          { name, pid, force },
-          `Will terminate process ${target}${force ? " (force)" : ""}`,
+          { name, pid, force, resolvedPids: ids },
+          `Will terminate ${targets.length} process(es): ${target}${force ? " (force)" : ""}`,
           execute
         );
         return {
