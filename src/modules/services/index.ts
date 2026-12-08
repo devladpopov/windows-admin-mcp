@@ -3,6 +3,7 @@ import { z } from "zod";
 import { escapePsString, runPowerShellChecked, runPowerShellJson } from "../../utils/powershell.js";
 import { checkSafety, needsConfirmation, requestConfirmation } from "../../safety.js";
 import { auditedCall } from "../../audit.js";
+import { setStartupCommand, startupReadbackCommand } from "./commands.js";
 
 export function registerServicesModule(server: McpServer) {
   server.tool(
@@ -141,9 +142,8 @@ export function registerServicesModule(server: McpServer) {
       startupType: z.enum(["Automatic", "Manual", "Disabled", "AutomaticDelayedStart"]).describe("Startup type"),
     },
     async ({ name, startupType }) => {
-      const escaped = escapePsString(name);
-      await runPowerShellChecked(`Set-Service -Name '${escaped}' -StartupType '${startupType}'`);
-      const result = await runPowerShellJson(`Get-Service -Name '${escaped}' | Select-Object Name, StartType`);
+      await runPowerShellChecked(setStartupCommand(name, startupType));
+      const result = await runPowerShellJson(startupReadbackCommand(name));
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     }
   );
