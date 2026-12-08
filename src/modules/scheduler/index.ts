@@ -66,9 +66,11 @@ export function registerSchedulerModule(server: McpServer) {
     async ({ taskName, taskPath }) => {
       const name = escapePsString(taskName);
       const path = escapePsString(taskPath || "\\");
-      await runPowerShellChecked(`Enable-ScheduledTask -TaskName '${name}' -TaskPath '${path}'`);
-      const result = await runPowerShellJson(`Get-ScheduledTask -TaskName '${name}' -TaskPath '${path}' | Select-Object TaskName, State`);
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return await auditedCall("scheduler_enable", { taskName, taskPath }, async () => {
+        await runPowerShellChecked(`Enable-ScheduledTask -TaskName '${name}' -TaskPath '${path}'`);
+        const result = await runPowerShellJson(`Get-ScheduledTask -TaskName '${name}' -TaskPath '${path}' | Select-Object TaskName, State`);
+        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+      });
     }
   );
 
@@ -82,9 +84,11 @@ export function registerSchedulerModule(server: McpServer) {
     async ({ taskName, taskPath }) => {
       const name = escapePsString(taskName);
       const path = escapePsString(taskPath || "\\");
-      await runPowerShellChecked(`Disable-ScheduledTask -TaskName '${name}' -TaskPath '${path}'`);
-      const result = await runPowerShellJson(`Get-ScheduledTask -TaskName '${name}' -TaskPath '${path}' | Select-Object TaskName, State`);
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return await auditedCall("scheduler_disable", { taskName, taskPath }, async () => {
+        await runPowerShellChecked(`Disable-ScheduledTask -TaskName '${name}' -TaskPath '${path}'`);
+        const result = await runPowerShellJson(`Get-ScheduledTask -TaskName '${name}' -TaskPath '${path}' | Select-Object TaskName, State`);
+        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+      });
     }
   );
 
@@ -98,9 +102,11 @@ export function registerSchedulerModule(server: McpServer) {
     async ({ taskName, taskPath }) => {
       const name = escapePsString(taskName);
       const path = escapePsString(taskPath || "\\");
-      await runPowerShellChecked(`Start-ScheduledTask -TaskName '${name}' -TaskPath '${path}'`);
-      const result = await runPowerShellJson(`Get-ScheduledTask -TaskName '${name}' -TaskPath '${path}' | Select-Object TaskName, State`);
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return await auditedCall("scheduler_run", { taskName, taskPath }, async () => {
+        await runPowerShellChecked(`Start-ScheduledTask -TaskName '${name}' -TaskPath '${path}'`);
+        const result = await runPowerShellJson(`Get-ScheduledTask -TaskName '${name}' -TaskPath '${path}' | Select-Object TaskName, State`);
+        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+      });
     }
   );
 

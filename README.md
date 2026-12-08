@@ -182,7 +182,8 @@ Create a `config.json` next to the installed package, or set `WINDOWS_ADMIN_MCP_
   "limits": {
     "maxProcessesToKill": 5,
     "maxEventsToReturn": 500,
-    "maxBulkOperations": 20
+    "maxBulkOperations": 20,
+    "powershellTimeoutMs": 120000
   },
   "audit": {
     "enabled": true,

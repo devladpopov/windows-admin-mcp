@@ -3,7 +3,8 @@ import { z } from "zod";
 import { escapePsString, runPowerShell, runPowerShellJson } from "../../utils/powershell.js";
 import { needsConfirmation, requestConfirmation } from "../../safety.js";
 import { auditedCall } from "../../audit.js";
-import { getConfig } from "../../config.js";
+import { getConfig, isBlocked } from "../../config.js";
+import { bulkServiceCommand } from "../services/commands.js";
 
 export function registerDiagnosticsModule(server: McpServer) {
   // ── Tool 1: diagnose_service ──────────────────────────────────────────
@@ -208,12 +209,13 @@ $stoppedAuto = Get-Service | Where-Object { $_.StartType -eq 'Automatic' -and $_
   // ── Tool 3: services_bulk ─────────────────────────────────────────────
   server.tool(
     "services_bulk",
-    "Perform an action (Start, Stop, Restart) on all Windows services matching a name pattern. Subject to limits.maxBulkOperations and confirmation flow.",
+    "Perform an action (Start, Stop, Restart) on all Windows services matching a name pattern. Subject to limits.maxBulkOperations, the safety blocklist and confirmation flow.",
     {
       namePattern: z.string().describe("Service name pattern (wildcard supported, e.g. 'sql*', '*web*')"),
       action: z.enum(["Start", "Stop", "Restart"]).describe("Action to perform on matching services"),
+      force: z.boolean().optional().describe("For Stop/Restart: also stop dependent services (default false). Ignored for Start."),
     },
-    async ({ namePattern, action }) => {
+    async ({ namePattern, action, force = false }) => {
       const escaped = escapePsString(namePattern);
 
       // First, list matching services
@@ -255,13 +257,27 @@ $stoppedAuto = Get-Service | Where-Object { $_.StartType -eq 'Automatic' -and $_
         };
       }
 
+      // Every matched service must pass the blocklist/allowlist, not just the pattern.
+      const blockedServices = services
+        .map((s) => ({ name: s.Name, matched: isBlocked(s.Name) }))
+        .filter((b) => b.matched !== null);
+      if (blockedServices.length > 0) {
+        return {
+          content: [{
+            type: "text" as const,
+            text: `BLOCKED: pattern '${namePattern}' matches protected service(s): ${blockedServices.map((b) => `${b.name} (${b.matched})`).join(", ")}. Narrow your pattern.`,
+          }],
+          isError: true,
+        };
+      }
+
       const execute = async () => {
-        return await auditedCall("services_bulk", { namePattern, action, count: services.length }, async () => {
+        return await auditedCall("services_bulk", { namePattern, action, force, count: services.length }, async () => {
           const results: Array<{ name: string; action: string; success: boolean; newStatus?: string; error?: string }> = [];
           for (const svc of services) {
             const svcEscaped = escapePsString(svc.Name);
             try {
-              await runPowerShell(`${action}-Service -Name '${svcEscaped}' -Force -ErrorAction Stop`);
+              await runPowerShell(bulkServiceCommand(action, svc.Name, force));
               const { stdout } = await runPowerShell(`(Get-Service -Name '${svcEscaped}').Status.ToString()`);
               results.push({ name: svc.Name, action, success: true, newStatus: stdout.trim() });
             } catch (err: unknown) {
@@ -287,8 +303,8 @@ $stoppedAuto = Get-Service | Where-Object { $_.StartType -eq 'Automatic' -and $_
         const serviceNames = services.map((s) => s.Name).join(", ");
         const { confirmationId, preview } = requestConfirmation(
           "services_bulk",
-          { namePattern, action },
-          `Will ${action.toLowerCase()} ${services.length} service(s): ${serviceNames}`,
+          { namePattern, action, force },
+          `Will ${action.toLowerCase()} ${services.length} service(s): ${serviceNames}${force && action !== "Start" ? " (force, including dependents)" : ""}`,
           execute
         );
         return {

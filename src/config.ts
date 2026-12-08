@@ -13,6 +13,8 @@ export interface LimitsConfig {
   maxProcessesToKill: number;
   maxEventsToReturn: number;
   maxBulkOperations: number;
+  /** Kill a PowerShell invocation that runs longer than this (ms). 0 disables the timeout. */
+  powershellTimeoutMs: number;
 }
 
 export interface AuditConfig {
@@ -69,6 +71,7 @@ const DEFAULT_CONFIG: AppConfig = {
     maxProcessesToKill: 5,
     maxEventsToReturn: 500,
     maxBulkOperations: 20,
+    powershellTimeoutMs: 120_000,
   },
   audit: {
     enabled: true,
