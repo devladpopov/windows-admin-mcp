@@ -3,6 +3,7 @@ import { z } from "zod";
 import { escapePsString, runPowerShellChecked, runPowerShellJson } from "../../utils/powershell.js";
 import { needsConfirmation, requestConfirmation } from "../../safety.js";
 import { auditedCall } from "../../audit.js";
+import { DAYS_OF_WEEK_PATTERN, formatDaysOfWeek } from "./args.js";
 
 export function registerSchedulerModule(server: McpServer) {
   server.tool(
@@ -116,7 +117,11 @@ export function registerSchedulerModule(server: McpServer) {
       workingDirectory: z.string().optional().describe("Working directory"),
       triggerType: z.enum(["Daily", "Weekly", "AtStartup", "AtLogon", "Once"]).describe("Trigger type"),
       triggerTime: z.string().optional().describe("Time for the trigger (HH:mm format, e.g. '09:00'). Required for Daily, Weekly, Once."),
-      daysOfWeek: z.string().optional().describe("Days of week for Weekly trigger (e.g. 'Monday,Wednesday,Friday')"),
+      daysOfWeek: z
+        .string()
+        .regex(DAYS_OF_WEEK_PATTERN, "daysOfWeek must be a comma-separated list of day names, e.g. 'Monday,Wednesday,Friday'")
+        .optional()
+        .describe("Days of week for Weekly trigger (e.g. 'Monday,Wednesday,Friday')"),
       runLevel: z.enum(["Limited", "Highest"]).optional().describe("Run with highest privileges or limited"),
     },
     async ({ taskName, taskPath, description, execute, arguments: args, workingDirectory, triggerType, triggerTime, daysOfWeek, runLevel }) => {
@@ -133,7 +138,7 @@ export function registerSchedulerModule(server: McpServer) {
       let triggerCmd = "$trigger = New-ScheduledTaskTrigger";
       switch (triggerType) {
         case "Daily": triggerCmd += ` -Daily -At '${time}'`; break;
-        case "Weekly": triggerCmd += ` -Weekly -At '${time}' -DaysOfWeek ${escapePsString(daysOfWeek || "Monday")}`; break;
+        case "Weekly": triggerCmd += ` -Weekly -At '${time}' -DaysOfWeek ${formatDaysOfWeek(daysOfWeek || "Monday")}`; break;
         case "AtStartup": triggerCmd += " -AtStartup"; break;
         case "AtLogon": triggerCmd += " -AtLogon"; break;
         case "Once": triggerCmd += ` -Once -At '${time}'`; break;
