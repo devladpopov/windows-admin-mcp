@@ -52,9 +52,9 @@ The arguments of an MCP tool call are written by the model, not typed by a perso
 - `daysOfWeek` accepts only day names (`Sunday` … `Saturday`, comma-separated, case-insensitive) and is passed to PowerShell as a quoted array.
 - `scheduler_create` follows the same confirmation flow and audit logging as the other destructive tools, with a preview that names the program, arguments, trigger and run level.
 
-## Proposed fix
+## Fix in this branch
 
-Branch `fix/scheduler-create-input-validation` (PR linked below):
+This branch, `fix/scheduler-create-input-validation`, makes two changes:
 
 1. **Validate and quote `daysOfWeek`**: a schema regex rejects anything that is not a comma-separated list of day names. The handler converts the value to canonical names and emits `@('Monday','Friday')`, so no caller-supplied text reaches the command line. Includes unit tests, plus a Windows-only test that parses (does not run) the generated command and asserts it is a single statement.
 2. **Confirmation and audit for `scheduler_create`**: it uses `requestConfirmation` and `auditedCall` like `scheduler_delete`. The preview reads, for example: `Will create scheduled task '\Folder\Name' running 'program.exe args' (Weekly on Monday,Friday at 09:00) with highest privileges`. Includes MCP-level tests over an in-memory transport.
