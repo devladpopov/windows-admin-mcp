@@ -21,6 +21,7 @@ describe("config", () => {
     assert.equal(config.modules.observability, true);
     assert.equal(config.safety.requireConfirmation, true);
     assert.equal(config.limits.maxBulkOperations, 20);
+    assert.equal(config.limits.powershellTimeoutMs, 120_000);
     assert.equal(config.audit.enabled, true);
     delete process.env.WINDOWS_ADMIN_MCP_CONFIG;
   });

@@ -53,6 +53,17 @@ describe("powershell utilities", () => {
         assert.equal(result.stderr, "");
       });
 
+      it("returns non-ASCII output intact (UTF-8)", async () => {
+        const result = await runPowerShell("Write-Output 'café ünï 日本'");
+        assert.equal(result.stdout, "café ünï 日本");
+      });
+
+      it("rejects with a timeout error when a command runs too long", async () => {
+        const start = Date.now();
+        await assert.rejects(runPowerShell("Start-Sleep -Seconds 20", { timeoutMs: 1000 }), /timed out after 1000 ms/);
+        assert.ok(Date.now() - start < 10_000);
+      });
+
       it("returns stderr for errors", async () => {
         const result = await runPowerShell("Write-Error 'test error' 2>&1; Write-Output 'ok'");
         assert.ok(result.stdout.includes("ok") || result.stderr.length > 0);
