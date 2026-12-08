@@ -31,7 +31,7 @@ describe("scheduler_create over MCP", () => {
     // Safety net: if a regression ever lets the call through, remove the task it created.
     if (process.platform === "win32") {
       execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-        `Get-ScheduledTask -TaskName 'wam-test-task' -TaskPath '${TEST_TASK_PATH}' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false`]);
+        `Get-ScheduledTask -TaskName 'wam-test-task' -TaskPath '${TEST_TASK_PATH}' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false; exit 0`]);
     }
   });
 
