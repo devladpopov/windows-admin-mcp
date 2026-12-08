@@ -107,7 +107,7 @@ export function registerSchedulerModule(server: McpServer) {
 
   server.tool(
     "scheduler_create",
-    "Create a new scheduled task.",
+    "Create a new scheduled task. If safety.requireConfirmation is enabled, returns a confirmationId that must be passed to confirm_action to proceed.",
     {
       taskName: z.string().describe("Task name"),
       taskPath: z.string().optional().describe("Task folder path (default: '\\')"),
@@ -154,9 +154,40 @@ export function registerSchedulerModule(server: McpServer) {
       parts.push(registerCmd);
 
       const cmd = parts.join("; ");
-      await runPowerShellChecked(cmd);
-      const result = await runPowerShellJson(`Get-ScheduledTask -TaskName '${escapedName}' -TaskPath '${escapedPath}' | Select-Object TaskName, TaskPath, State`);
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      const params = { taskName, taskPath, description, execute, arguments: args, workingDirectory, triggerType, triggerTime, daysOfWeek, runLevel };
+
+      const run = async () => {
+        return await auditedCall("scheduler_create", params, async () => {
+          await runPowerShellChecked(cmd);
+          const result = await runPowerShellJson(`Get-ScheduledTask -TaskName '${escapedName}' -TaskPath '${escapedPath}' | Select-Object TaskName, TaskPath, State`);
+          return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+        });
+      };
+
+      // Creating a task can run any program on a schedule, possibly with highest
+      // privileges, so it goes through the same confirmation flow as other
+      // destructive operations.
+      if (needsConfirmation()) {
+        const trigger = triggerType === "Weekly"
+          ? `Weekly on ${daysOfWeek || "Monday"} at ${triggerTime || "09:00"}`
+          : triggerType === "AtStartup" || triggerType === "AtLogon"
+            ? triggerType
+            : `${triggerType} at ${triggerTime || "09:00"}`;
+        const { confirmationId, preview } = requestConfirmation(
+          "scheduler_create",
+          params,
+          `Will create scheduled task '${taskPath || "\\"}${taskName}' running '${execute}${args ? " " + args : ""}' (${trigger})${runLevel === "Highest" ? " with highest privileges" : ""}`,
+          run
+        );
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({ action: "scheduler_create", target: taskName, confirmationId, preview, instruction: "Call confirm_action with this confirmationId to proceed." }, null, 2),
+          }],
+        };
+      }
+
+      return await run();
     }
   );
 
