@@ -46,9 +46,11 @@ export function registerServicesModule(server: McpServer) {
     },
     async ({ name }) => {
       const escaped = escapePsString(name);
-      await runPowerShellChecked(`Start-Service -Name '${escaped}'`);
-      const result = await runPowerShellJson(`Get-Service -Name '${escaped}' | Select-Object Name, Status`);
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return await auditedCall("services_start", { name }, async () => {
+        await runPowerShellChecked(`Start-Service -Name '${escaped}'`);
+        const result = await runPowerShellJson(`Get-Service -Name '${escaped}' | Select-Object Name, Status`);
+        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+      });
     }
   );
 
@@ -142,9 +144,11 @@ export function registerServicesModule(server: McpServer) {
       startupType: z.enum(["Automatic", "Manual", "Disabled", "AutomaticDelayedStart"]).describe("Startup type"),
     },
     async ({ name, startupType }) => {
-      await runPowerShellChecked(setStartupCommand(name, startupType));
-      const result = await runPowerShellJson(startupReadbackCommand(name));
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return await auditedCall("services_set_startup", { name, startupType }, async () => {
+        await runPowerShellChecked(setStartupCommand(name, startupType));
+        const result = await runPowerShellJson(startupReadbackCommand(name));
+        return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+      });
     }
   );
 }
